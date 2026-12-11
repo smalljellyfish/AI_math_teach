@@ -70,28 +70,32 @@ async function acceptNextChallenge() {
   <Teleport to="body">
     <div
       v-if="store.isReportOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-[#181524]/45 p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#181524]/45 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="數學素養學習概念卡"
       @click.self="store.closeReportModal()"
     >
       <div
-        class="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[2px] border border-[#181524] bg-[#FFFFFF] shadow-[0_12px_32px_rgba(24,21,36,0.18)]"
+        class="flex max-h-[90dvh] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-none border border-[#181524] bg-[#FFFFFF] shadow-[0_12px_32px_rgba(24,21,36,0.18)] sm:w-full"
       >
         <!-- Modal Header -->
-        <div class="flex shrink-0 items-center justify-between border-b border-[#181524] px-6 py-4">
+        <div
+          class="flex shrink-0 items-center justify-between border-b border-[#181524] px-4 py-3.5 sm:px-6 sm:py-4"
+        >
           <div>
             <span
-              class="inline-block rounded-[2px] border border-[#181524] bg-[#C9F2FF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+              class="inline-block rounded-none border border-[#181524] bg-[#C9F2FF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
             >
               STAGE 5 · 反思與概念統整
             </span>
-            <h2 class="mt-1.5 text-base font-bold text-[#181524]">個人化立體展開學習概念卡</h2>
+            <h2 class="mt-1.5 text-sm font-bold text-[#181524] sm:text-base">
+              個人化立體展開學習概念卡
+            </h2>
           </div>
           <button
             type="button"
-            class="min-h-[38px] min-w-[38px] rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] text-sm font-bold text-[#181524] hover:border-[#181524] cursor-pointer"
+            class="min-h-[40px] min-w-[40px] rounded-none border border-[#D4D4D8] bg-[#FAFAFA] text-sm font-bold text-[#181524] hover:border-[#181524] cursor-pointer"
             aria-label="關閉概念卡"
             @click="store.closeReportModal()"
           >
@@ -99,20 +103,20 @@ async function acceptNextChallenge() {
           </button>
         </div>
 
-        <!-- Modal Body -->
-        <div class="panel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+        <!-- Modal Body (Internal Scrollable) -->
+        <div class="panel-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:space-y-5 sm:p-6">
           <div v-if="store.isLoadingReport" class="space-y-3 py-10 text-center text-sm text-[#52525B]">
             <div class="mx-auto flex items-center justify-center gap-1.5">
-              <span class="h-3 w-3 animate-pulse rounded-[2px] border border-[#181524] bg-[#A9C8FF]" />
-              <span class="h-3 w-3 animate-pulse rounded-[2px] border border-[#181524] bg-[#D6B8FF]" />
-              <span class="h-3 w-3 animate-pulse rounded-[2px] border border-[#181524] bg-[#FFB3DE]" />
+              <span class="h-3 w-3 animate-pulse rounded-none border border-[#181524] bg-[#A9C8FF]" />
+              <span class="h-3 w-3 animate-pulse rounded-none border border-[#181524] bg-[#D6B8FF]" />
+              <span class="h-3 w-3 animate-pulse rounded-none border border-[#181524] bg-[#FFB3DE]" />
             </div>
             <p class="font-medium">正在彙整你的空間探究歷程與四大數學素養分析...</p>
           </div>
 
           <template v-else-if="store.reportSummary">
             <!-- Core Conceptual Takeaway Card (#C9F2FF Solid Cyan) -->
-            <div class="rounded-[2px] border border-[#181524] bg-[#C9F2FF] p-5">
+            <div class="rounded-none border border-[#181524] bg-[#C9F2FF] p-4 sm:p-5">
               <div class="text-sm font-bold text-[#181524]">{{ store.reportSummary.headline }}</div>
               <p class="mt-2 text-xs leading-relaxed text-[#181524]">
                 {{ store.reportSummary.conceptualTakeaway }}
@@ -120,11 +124,11 @@ async function acceptNextChallenge() {
             </div>
 
             <!-- 4 Competency Dimensions -->
-            <div class="space-y-3 rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] p-4">
-              <div class="flex items-center justify-between">
+            <div class="space-y-3 rounded-none border border-[#D4D4D8] bg-[#FAFAFA] p-3.5 sm:p-4">
+              <div class="flex items-center justify-between gap-2">
                 <h3 class="text-xs font-bold text-[#181524]">四大空間素養表現</h3>
                 <span class="font-mono text-[11px] font-bold text-[#71717A]">
-                  探究互動紀錄：{{ store.reportSummary.metrics.totalAttempts }} 次
+                  互動：{{ store.reportSummary.metrics.totalAttempts }} 次
                 </span>
               </div>
 
@@ -132,13 +136,13 @@ async function acceptNextChallenge() {
                 <div
                   v-for="item in competencyRows"
                   :key="item.key"
-                  class="rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] p-3"
+                  class="rounded-none border border-[#D4D4D8] bg-[#FFFFFF] p-3"
                 >
                   <div class="flex items-center justify-between text-xs font-bold text-[#181524]">
                     <span>{{ item.label }}</span>
                     <span class="tabular-nums">{{ item.value }}</span>
                   </div>
-                  <div class="mt-2 h-2.5 w-full overflow-hidden rounded-[2px] border border-[#181524] bg-[#FAFAFA]">
+                  <div class="mt-2 h-2.5 w-full overflow-hidden rounded-none border border-[#181524] bg-[#FAFAFA]">
                     <div
                       class="h-full transition-all duration-500"
                       :class="item.barClass"
@@ -152,14 +156,14 @@ async function acceptNextChallenge() {
             <!-- Misconception Breakdown -->
             <div
               v-if="store.reportSummary.metrics.misconceptionBreakdown.length > 0"
-              class="rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] p-4"
+              class="rounded-none border border-[#D4D4D8] bg-[#FFFFFF] p-3.5 sm:p-4"
             >
               <h3 class="text-xs font-bold text-[#181524]">關鍵概念探索與突破歷程</h3>
               <div class="mt-2.5 flex flex-wrap gap-2">
                 <span
                   v-for="m in store.reportSummary.metrics.misconceptionBreakdown"
                   :key="m.code"
-                  class="inline-flex items-center gap-1 rounded-[2px] border border-[#181524] px-2.5 py-1 text-[11px] font-bold text-[#181524]"
+                  class="inline-flex items-center gap-1 rounded-none border border-[#181524] px-2.5 py-1 text-[11px] font-bold text-[#181524]"
                   :class="m.overcome ? 'bg-[#C9F2FF]' : 'bg-[#FFD6EC]'"
                 >
                   <span>{{ misconceptionLabels[m.code] ?? m.code }}</span>
@@ -171,13 +175,13 @@ async function acceptNextChallenge() {
 
             <!-- Strengths & Growth Areas -->
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div class="rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] p-4">
+              <div class="rounded-none border border-[#D4D4D8] bg-[#FAFAFA] p-3.5 sm:p-4">
                 <h3 class="text-xs font-bold text-[#181524]">你的探究亮點</h3>
                 <ul class="mt-2 space-y-1.5 text-xs leading-relaxed text-[#52525B]">
                   <li v-for="(s, idx) in store.reportSummary.strengths" :key="idx">• {{ s }}</li>
                 </ul>
               </div>
-              <div class="rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] p-4">
+              <div class="rounded-none border border-[#D4D4D8] bg-[#FAFAFA] p-3.5 sm:p-4">
                 <h3 class="text-xs font-bold text-[#181524]">延伸探索建議</h3>
                 <ul class="mt-2 space-y-1.5 text-xs leading-relaxed text-[#52525B]">
                   <li v-for="(g, idx) in store.reportSummary.growthAreas" :key="idx">• {{ g }}</li>
@@ -186,8 +190,8 @@ async function acceptNextChallenge() {
             </div>
 
             <!-- Next Challenge Recommendation -->
-            <div class="rounded-[2px] border border-[#181524] bg-[#FFD6EC] p-4">
-              <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="rounded-none border border-[#181524] bg-[#FFD6EC] p-3.5 sm:p-4">
+              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div class="min-w-0 flex-1">
                   <h3 class="text-xs font-bold text-[#181524]">下一步推薦情境探究</h3>
                   <p class="mt-1 text-xs leading-relaxed text-[#181524]">
@@ -196,7 +200,7 @@ async function acceptNextChallenge() {
                 </div>
                 <button
                   type="button"
-                  class="min-h-[38px] shrink-0 rounded-[2px] border border-[#181524] bg-[#181524] px-4 text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 cursor-pointer"
+                  class="min-h-[42px] w-full shrink-0 rounded-none border border-[#181524] bg-[#181524] px-4 text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 cursor-pointer sm:w-auto"
                   @click="acceptNextChallenge()"
                 >
                   開始推薦挑戰
@@ -205,7 +209,7 @@ async function acceptNextChallenge() {
             </div>
 
             <!-- Teacher Note -->
-            <div class="rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#52525B]">
+            <div class="rounded-none border border-[#D4D4D8] bg-[#FAFAFA] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#52525B]">
               <span class="font-bold text-[#181524]">教師觀察備註：</span>
               {{ store.reportSummary.teacherNote }}
             </div>
@@ -213,10 +217,12 @@ async function acceptNextChallenge() {
         </div>
 
         <!-- Modal Footer -->
-        <div class="flex shrink-0 items-center justify-end border-t border-[#D4D4D8] px-6 py-3.5">
+        <div
+          class="flex shrink-0 items-center justify-end border-t border-[#D4D4D8] px-4 py-3 sm:px-6 sm:py-3.5"
+        >
           <button
             type="button"
-            class="min-h-[38px] rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-4 text-xs font-bold text-[#181524] hover:bg-[#FAFAFA] cursor-pointer"
+            class="min-h-[42px] w-full rounded-none border border-[#181524] bg-[#FFFFFF] px-4 text-xs font-bold text-[#181524] hover:bg-[#FAFAFA] cursor-pointer sm:w-auto"
             @click="store.closeReportModal()"
           >
             回到探究實驗室

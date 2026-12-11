@@ -6,10 +6,14 @@ import { UnfoldSceneController } from '@/three/sceneController'
 
 const props = withDefaults(
   defineProps<{
+    topInsetPx?: number
     rightInsetPx?: number
+    bottomInsetPx?: number
   }>(),
   {
+    topInsetPx: 0,
     rightInsetPx: 0,
+    bottomInsetPx: 0,
   },
 )
 
@@ -50,6 +54,14 @@ function syncControllerState() {
   })
 }
 
+function syncInsets() {
+  controller?.setViewportInsets({
+    topPx: props.topInsetPx,
+    rightPx: props.rightInsetPx,
+    bottomPx: props.bottomInsetPx,
+  })
+}
+
 onMounted(() => {
   if (!canvasContainer.value) return
   controller = new UnfoldSceneController(canvasContainer.value, {
@@ -69,7 +81,7 @@ onMounted(() => {
       store.showDimensionLabels = visible
     },
   })
-  controller.setViewportRightInset(props.rightInsetPx)
+  syncInsets()
   syncControllerState()
 })
 
@@ -79,9 +91,9 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.rightInsetPx,
-  (inset) => {
-    controller?.setViewportRightInset(inset)
+  () => [props.topInsetPx, props.rightInsetPx, props.bottomInsetPx],
+  () => {
+    syncInsets()
   },
 )
 
@@ -100,6 +112,14 @@ watch(
     syncControllerState()
   },
   { deep: true },
+)
+
+watch(
+  () => store.unfoldProgress,
+  (val) => {
+    // Keeps direct slider dragging from mobile Bottom Sheet instantaneously synced in 3D
+    controller?.setUnfoldProgressImmediate(val)
+  },
 )
 
 watch(
@@ -136,31 +156,34 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
     class="relative h-full w-full overflow-hidden bg-[#FAFAFA]"
     aria-label="全螢幕 3D 互動幾何舞台"
   >
-    <!-- Full-Viewport WebGL Stage (100vw × 100dvh) -->
-    <div ref="canvasContainer" class="h-full w-full cursor-grab active:cursor-grabbing" />
-
-    <!-- Sharp 2px Contextual Bar (Net fold indicator / Coach replay) -->
+    <!-- Full-Viewport WebGL Stage (touch-action: none isolates single/pinch 3D gestures) -->
     <div
-      class="pointer-events-none fixed top-[74px] left-4 z-10 flex flex-wrap items-center gap-2"
+      ref="canvasContainer"
+      class="h-full w-full touch-none select-none cursor-grab active:cursor-grabbing"
+    />
+
+    <!-- Sharp Right-Angle Contextual Bar (Net fold indicator / Coach replay) -->
+    <div
+      class="pointer-events-none fixed top-[102px] left-3 z-10 flex flex-wrap items-center gap-2 md:top-[70px] lg:top-[74px] lg:left-4"
     >
       <div
         v-if="store.netFoldModeActive"
-        class="pointer-events-auto inline-flex items-center gap-2 rounded-[2px] border border-[#181524] bg-[#C9F2FF] px-2.5 py-1 text-xs font-bold text-[#181524]"
+        class="pointer-events-auto inline-flex items-center gap-2 rounded-none border border-[#181524] bg-[#C9F2FF] px-2.5 py-1 text-[11px] font-bold text-[#181524] md:text-xs"
       >
-        <span>5×5 展開圖 3D 摺疊檢核</span>
+        <span>5×5 展開圖 3D 摺疊</span>
         <button
           type="button"
-          class="rounded-[2px] bg-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF] cursor-pointer"
+          class="rounded-none bg-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF] cursor-pointer"
           @click="store.setSync2DTab('dimensions')"
         >
-          返回長方體
+          返回
         </button>
       </div>
 
       <button
         v-if="store.lastCoachSceneActions.length > 0"
         type="button"
-        class="pointer-events-auto inline-flex items-center gap-1.5 rounded-[2px] border border-[#181524] bg-[#FFD6EC] px-2.5 py-1 text-xs font-bold text-[#181524] transition-opacity hover:opacity-85 cursor-pointer"
+        class="pointer-events-auto inline-flex min-h-[32px] items-center gap-1.5 rounded-none border border-[#181524] bg-[#FFD6EC] px-2.5 py-1 text-[11px] font-bold text-[#181524] transition-opacity hover:opacity-85 cursor-pointer md:text-xs"
         @click="store.replayLastCoachActions()"
       >
         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -171,18 +194,18 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
       </button>
     </div>
 
-    <!-- Bottom-Center Single Unified Sharp-Cornered Control Bar -->
+    <!-- Bottom-Center Single Unified Control Bar (Tablet & Desktop >= 768px; Mobile uses Bottom Sheet) -->
     <div
-      class="pointer-events-none fixed right-4 bottom-4 left-4 z-20 flex justify-center transition-[padding] duration-200"
+      class="pointer-events-none fixed right-3 bottom-3 left-3 z-20 hidden justify-center transition-[padding] duration-200 md:flex lg:right-4 lg:bottom-4 lg:left-4"
       :class="rightInsetPx > 0 ? 'lg:pr-[376px]' : ''"
     >
       <div
-        class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-3 rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-3.5 py-2 shadow-[0_4px_16px_rgba(24,21,36,0.06)]"
+        class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-3 rounded-none border border-[#181524] bg-[#FFFFFF] px-3.5 py-2 shadow-[0_4px_16px_rgba(24,21,36,0.06)]"
       >
-        <!-- Group 1: Unfold Progress Slider (#D6B8FF track) + Connected 3D/攤平 -->
+        <!-- Group 1: Connected 3D/攤平 + Unfold Progress Slider (#D6B8FF track) -->
         <div class="flex items-center gap-2.5">
           <div
-            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
           >
             <button
               type="button"
@@ -212,7 +235,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
             </button>
           </div>
 
-          <div class="flex w-[120px] flex-col sm:w-[138px]">
+          <div class="flex w-[122px] flex-col lg:w-[138px]">
             <div class="flex items-center justify-between text-[11px] font-bold text-[#181524]">
               <span>展開進度</span>
               <span class="tabular-nums text-[#52525B]">{{ unfoldPercent }}%</span>
@@ -224,13 +247,13 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
               step="0.01"
               :value="store.unfoldProgress"
               aria-label="展開進度滑桿"
-              class="pastel-slider mt-1 h-4 w-full"
+              class="pastel-slider mt-1 h-5 w-full"
               @input="onUnfoldSliderInput"
             />
           </div>
         </div>
 
-        <div class="hidden h-7 w-px bg-[#D4D4D8] md:block" />
+        <div class="hidden h-7 w-px bg-[#D4D4D8] lg:block" />
 
         <!-- Group 2: Inline L / W / H (or Cylinder r / h / arc) Dimension Fine-Tuning -->
         <div
@@ -241,7 +264,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
           <label
             v-for="dim in cuboidDimControls"
             :key="dim.key"
-            class="flex w-[62px] flex-col"
+            class="flex w-[60px] flex-col"
           >
             <div class="flex items-center justify-between text-[11px] font-bold">
               <span class="text-[#52525B]">{{ dim.symbol }}</span>
@@ -254,7 +277,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
               step="0.5"
               :value="store.cuboidDimensions[dim.key]"
               :aria-label="`調整 ${dim.symbol}`"
-              class="dim-slider mt-1 h-3.5 w-full"
+              class="dim-slider mt-1 h-4 w-full"
               @input="onCuboidDimInput(dim.key, $event, false)"
               @change="onCuboidDimInput(dim.key, $event, true)"
             />
@@ -262,7 +285,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
         </div>
 
         <div v-else class="flex items-center gap-2.5" aria-label="圓柱尺寸微調">
-          <label class="flex w-[66px] flex-col">
+          <label class="flex w-[64px] flex-col">
             <div class="flex items-center justify-between text-[11px] font-bold">
               <span class="text-[#52525B]">r</span>
               <span class="tabular-nums text-[#181524]">{{ store.cylinderDimensions.radius }}</span>
@@ -274,13 +297,13 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
               step="0.5"
               :value="store.cylinderDimensions.radius"
               aria-label="調整半徑 r"
-              class="dim-slider mt-1 h-3.5 w-full"
+              class="dim-slider mt-1 h-4 w-full"
               @input="onCylinderDimInput('radius', $event, false)"
               @change="onCylinderDimInput('radius', $event, true)"
             />
           </label>
 
-          <label class="flex w-[66px] flex-col">
+          <label class="flex w-[64px] flex-col">
             <div class="flex items-center justify-between text-[11px] font-bold">
               <span class="text-[#52525B]">h</span>
               <span class="tabular-nums text-[#181524]">{{ store.cylinderDimensions.height }}</span>
@@ -292,18 +315,18 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
               step="0.5"
               :value="store.cylinderDimensions.height"
               aria-label="調整高 h"
-              class="dim-slider mt-1 h-3.5 w-full"
+              class="dim-slider mt-1 h-4 w-full"
               @input="onCylinderDimInput('height', $event, false)"
               @change="onCylinderDimInput('height', $event, true)"
             />
           </label>
 
           <div
-            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
           >
             <button
               type="button"
-              class="min-h-[32px] px-2 text-[11px] font-bold transition-colors cursor-pointer"
+              class="min-h-[34px] px-2 text-[11px] font-bold transition-colors cursor-pointer"
               :class="
                 store.cylinderDimensions.arcFraction === 0.5
                   ? 'bg-[#D6B8FF] text-[#181524]'
@@ -315,7 +338,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
             </button>
             <button
               type="button"
-              class="min-h-[32px] px-2 text-[11px] font-bold transition-colors cursor-pointer"
+              class="min-h-[34px] px-2 text-[11px] font-bold transition-colors cursor-pointer"
               :class="
                 store.cylinderDimensions.arcFraction === 1.0
                   ? 'bg-[#D6B8FF] text-[#181524]'
@@ -328,12 +351,12 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
           </div>
         </div>
 
-        <div class="hidden h-7 w-px bg-[#D4D4D8] md:block" />
+        <div class="hidden h-7 w-px bg-[#D4D4D8] lg:block" />
 
         <!-- Group 3: Connected Camera Preset Segmented Bar + Connected Utility Bar -->
         <div class="flex items-center gap-2">
           <div
-            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
             role="group"
             aria-label="視角切換"
           >
@@ -354,7 +377,7 @@ function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: b
           </div>
 
           <div
-            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
           >
             <button
               type="button"

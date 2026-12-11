@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import type { HintLevel, MisconceptionDiagnosis } from '@/contracts/api'
+import { computed, nextTick, ref, watch } from 'vue'
+import type { CuboidPathId, HintLevel, MisconceptionDiagnosis } from '@/contracts/api'
 import MathFormula from '@/components/MathFormula.vue'
 import { describeSceneAction, useInquiryStore } from '@/stores/inquiry'
+
+withDefaults(
+  defineProps<{
+    isMobile?: boolean
+  }>(),
+  {
+    isMobile: false,
+  },
+)
 
 const store = useInquiryStore()
 
@@ -17,6 +26,23 @@ const hintLevels: Array<{ level: HintLevel; label: string; desc: string }> = [
   { level: 3, label: 'L3', desc: '畢氏定理公式支架（防爆雷）' },
   { level: 4, label: 'L4', desc: '完成探究後之完整統整' },
 ]
+
+const cuboidPathChoices: Array<{ id: CuboidPathId; label: string; bgClass: string }> = [
+  { id: 'front_right', label: '前＋右', bgClass: 'bg-[#A9C8FF]' },
+  { id: 'front_top', label: '前＋頂', bgClass: 'bg-[#D6B8FF]' },
+  { id: 'right_top', label: '左＋頂', bgClass: 'bg-[#FFB3DE]' },
+]
+
+const isModelingStage = computed(() => store.stage === 'calculate_path')
+
+const currentDimensionSummary = computed(() => {
+  if (store.shape === 'cuboid') {
+    const { length: L, width: W, height: H } = store.cuboidDimensions
+    return `長方體 L=${L} · W=${W} · H=${H}`
+  }
+  const { radius: r, height: h, arcFraction } = store.cylinderDimensions
+  return `圓柱 r=${r} · h=${h} · ${arcFraction === 0.5 ? '半圈 πr' : '全圈 2πr'}`
+})
 
 function misconceptionBadgeStyle(diag: MisconceptionDiagnosis): string {
   if (diag.code === 'NONE_CORRECT') {
@@ -35,6 +61,18 @@ async function scrollToBottom() {
   }
 }
 
+// Stage 04 (calculate_path): auto-expand modeling attempt panel so jumping to 04 建模 gives immediate feedback
+watch(
+  () => store.stage,
+  (nextStage) => {
+    if (nextStage === 'calculate_path') {
+      showAttemptFields.value = true
+      void scrollToBottom()
+    }
+  },
+  { immediate: true },
+)
+
 watch(
   () => [store.messages.length, store.isCoachThinking],
   () => {
@@ -43,7 +81,12 @@ watch(
 )
 
 async function handleSend() {
-  const msg = draftMessage.value.trim()
+  const typed = draftMessage.value.trim()
+  const hasAttempt = Boolean(store.attemptNumericText.trim() || store.attemptFormulaText.trim())
+  const fallbackMsg = hasAttempt
+    ? `這是我建立的畢氏定理算式與距離試算（${store.attemptFormulaText.trim() || store.attemptNumericText.trim()}），請幫我檢核！`
+    : ''
+  const msg = typed || fallbackMsg
   if (!msg) return
   draftMessage.value = ''
   await store.sendCoachMessage(msg)
@@ -61,11 +104,11 @@ async function handleQuickReply(replyText: string) {
   >
     <!-- Connected Hint Depth Segmented Bar -->
     <div
-      class="flex shrink-0 items-center justify-between gap-2 border-b border-[#D4D4D8] bg-[#FAFAFA] px-4 py-2"
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-[#D4D4D8] bg-[#FAFAFA] px-3.5 py-2 md:px-4"
     >
       <span class="text-[11px] font-bold text-[#52525B]">引導提示深度</span>
       <div
-        class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+        class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
         role="group"
         aria-label="提示深度分級"
       >
@@ -73,7 +116,7 @@ async function handleQuickReply(replyText: string) {
           v-for="h in hintLevels"
           :key="h.level"
           type="button"
-          class="min-h-[26px] min-w-[32px] text-[11px] font-bold transition-colors cursor-pointer"
+          class="min-h-[34px] min-w-[36px] text-[11px] font-bold transition-colors cursor-pointer md:min-h-[28px] md:min-w-[32px]"
           :class="
             store.hintLevel === h.level
               ? 'bg-[#D6B8FF] text-[#181524]'
@@ -87,14 +130,32 @@ async function handleQuickReply(replyText: string) {
       </div>
     </div>
 
+    <!-- Stage 04 Dedicated Pythagorean Modeling Strip (Clearly confirms 04 建模 navigation) -->
+    <div
+      v-if="isModelingStage"
+      class="shrink-0 border-b border-[#181524] bg-[#C9F2FF] px-3.5 py-2.5 md:px-4"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <span class="rounded-none bg-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
+          STAGE 04 · 畢氏定理建模
+        </span>
+        <span class="font-mono text-[11px] font-bold text-[#181524]">
+          {{ currentDimensionSummary }}
+        </span>
+      </div>
+      <p class="mt-1 text-[11px] leading-snug font-medium text-[#181524]">
+        觀察展開後的直角三角形兩股，在下方填寫預測距離或畢氏算式送交教練診斷。
+      </p>
+    </div>
+
     <!-- Active Literacy Challenge Card (#C9F2FF Solid Cyan) -->
     <div
       v-if="store.activeChallenge"
-      class="shrink-0 border-b border-[#181524] bg-[#C9F2FF] px-4 py-3"
+      class="shrink-0 border-b border-[#181524] bg-[#C9F2FF] px-3.5 py-2.5 md:px-4 md:py-3"
     >
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="rounded-[2px] bg-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
+          <span class="rounded-none bg-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
             素養情境
           </span>
           <span class="text-xs font-bold text-[#181524]">{{ store.activeChallenge.title }}</span>
@@ -112,7 +173,7 @@ async function handleQuickReply(replyText: string) {
         <p class="text-xs leading-relaxed text-[#181524]">
           {{ store.activeChallenge.storyContext }}
         </p>
-        <div class="space-y-1.5 rounded-[2px] border border-[#181524] bg-[#FFFFFF] p-2.5">
+        <div class="space-y-1.5 rounded-none border border-[#181524] bg-[#FFFFFF] p-2.5">
           <label
             v-for="task in store.activeChallenge.inquiryTasks"
             :key="task.step"
@@ -136,31 +197,30 @@ async function handleQuickReply(replyText: string) {
       </div>
     </div>
 
-    <!-- Spacious Scrollable Conversation Feed -->
-    <div ref="scrollContainer" class="panel-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <!-- Scrollable Conversation Feed -->
+    <div ref="scrollContainer" class="panel-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3.5 md:p-4">
       <article
         v-for="msg in store.messages"
         :key="msg.id"
         class="flex flex-col"
         :class="msg.role === 'student' ? 'items-end' : 'items-start'"
       >
-        <!-- Student Message (#181524 Deep Ink Black, White Text, 2px sharp) -->
+        <!-- Student Message (#181524 Deep Ink Black, White Text, Pure Right Angle) -->
         <div
           v-if="msg.role === 'student'"
-          class="max-w-[85%] rounded-[2px] border border-[#181524] bg-[#181524] px-3.5 py-2.5 text-xs leading-relaxed text-[#FFFFFF]"
+          class="max-w-[85%] rounded-none border border-[#181524] bg-[#181524] px-3.5 py-2.5 text-xs leading-relaxed text-[#FFFFFF]"
         >
           {{ msg.content }}
         </div>
 
-        <!-- AI Coach Message (#FFD6EC Solid Blush Pastel, 2px sharp) -->
+        <!-- AI Coach Message (#FFD6EC Solid Blush Pastel, Pure Right Angle) -->
         <div
           v-else
-          class="w-full space-y-2.5 rounded-[2px] border border-[#181524] bg-[#FFD6EC] p-3.5 text-xs text-[#181524]"
+          class="w-full space-y-2.5 rounded-none border border-[#181524] bg-[#FFD6EC] p-3.5 text-xs text-[#181524]"
         >
-          <!-- Constructive Conceptual Tag -->
           <div v-if="msg.misconception" class="flex flex-wrap items-center justify-between gap-1.5">
             <span
-              class="inline-flex items-center rounded-[2px] border px-2 py-0.5 text-[10px] font-bold"
+              class="inline-flex items-center rounded-none border px-2 py-0.5 text-[10px] font-bold"
               :class="misconceptionBadgeStyle(msg.misconception)"
             >
               {{ msg.misconception.title }}
@@ -170,22 +230,19 @@ async function handleQuickReply(replyText: string) {
             </span>
           </div>
 
-          <!-- Coach Guidance Reply -->
           <p class="whitespace-pre-line leading-relaxed text-[#181524]">{{ msg.content }}</p>
 
-          <!-- Optional Formula Scaffold -->
           <div
             v-if="msg.formulaHintLatex"
-            class="rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-3 py-2"
+            class="overflow-x-auto rounded-none border border-[#181524] bg-[#FFFFFF] px-3 py-2"
           >
             <div class="text-[10px] font-bold text-[#52525B]">公式支架提示</div>
             <MathFormula :latex="msg.formulaHintLatex" block />
           </div>
 
-          <!-- Single Core Guiding Question -->
           <div
             v-if="msg.guidingQuestion"
-            class="rounded-[2px] border border-[#181524] border-l-[3px] border-l-[#BE185D] bg-[#FFFFFF] px-3 py-2.5"
+            class="rounded-none border border-[#181524] border-l-[3px] border-l-[#BE185D] bg-[#FFFFFF] px-3 py-2.5"
           >
             <div class="text-[10px] font-bold tracking-wide text-[#BE185D]">想一想</div>
             <p class="mt-0.5 font-bold leading-relaxed text-[#181524]">
@@ -193,7 +250,6 @@ async function handleQuickReply(replyText: string) {
             </p>
           </div>
 
-          <!-- SceneActions Execution Feedback & Replay -->
           <div
             v-if="msg.sceneActions && msg.sceneActions.length > 0"
             class="flex flex-wrap items-center justify-between gap-2 border-t border-[#181524]/20 pt-2"
@@ -202,14 +258,14 @@ async function handleQuickReply(replyText: string) {
               <span
                 v-for="(act, idx) in msg.sceneActions.slice(0, 2)"
                 :key="idx"
-                class="rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+                class="rounded-none border border-[#181524] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
               >
                 {{ describeSceneAction(act) }}
               </span>
             </div>
             <button
               type="button"
-              class="rounded-[2px] bg-[#181524] px-2.5 py-1 text-[10px] font-bold text-[#FFFFFF] hover:opacity-85 cursor-pointer"
+              class="min-h-[32px] rounded-none bg-[#181524] px-2.5 py-1 text-[10px] font-bold text-[#FFFFFF] hover:opacity-85 cursor-pointer"
               @click="store.dispatchSceneActions(msg.sceneActions, false)"
             >
               重播 3D 示範
@@ -221,19 +277,20 @@ async function handleQuickReply(replyText: string) {
       <!-- Coach Thinking Indicator -->
       <div
         v-if="store.isCoachThinking"
-        class="inline-flex items-center gap-2 rounded-[2px] border border-[#181524] bg-[#FFD6EC] px-3.5 py-2.5 text-xs font-bold text-[#181524]"
+        class="inline-flex items-center gap-2 rounded-none border border-[#181524] bg-[#FFD6EC] px-3.5 py-2.5 text-xs font-bold text-[#181524]"
       >
-        <span class="h-2 w-2 animate-pulse rounded-[2px] bg-[#181524]" />
+        <span class="h-2 w-2 animate-pulse rounded-none bg-[#181524]" />
         <span>教練正在觀察你的 3D 場景...</span>
       </div>
     </div>
 
-    <!-- Bottom Composer & Left-Bar Rectangular Quick Reply List -->
-    <div class="shrink-0 space-y-2.5 border-t border-[#181524] bg-[#FAFAFA] p-3.5">
-      <!-- De-capsuled Quick Replies: Crisp Rectangular List Items with 3px Left Accent Bar -->
+    <!-- Bottom Composer (Pinned visible when mobile virtual keyboard opens) -->
+    <div class="shrink-0 space-y-2 border-t border-[#181524] bg-[#FAFAFA] p-3 md:p-3.5">
+      <!-- Quick Replies: Horizontal Scroll on Mobile, Vertical Stack on Tablet/Desktop (3px Left Accent Bar, NO pills!) -->
       <div
         v-if="store.quickReplies.length > 0"
-        class="flex flex-col gap-1.5"
+        class="panel-scroll flex gap-1.5"
+        :class="isMobile ? 'flex-row flex-nowrap overflow-x-auto pb-0.5' : 'flex-col'"
         aria-label="快捷提問列表"
       >
         <button
@@ -241,60 +298,89 @@ async function handleQuickReply(replyText: string) {
           :key="item"
           type="button"
           :disabled="store.isCoachThinking"
-          class="w-full rounded-[2px] border border-[#D4D4D8] border-l-[3px] border-l-[#181524] bg-[#FFD6EC] px-3 py-1.5 text-left text-[11px] font-bold text-[#181524] transition-colors hover:border-[#181524] disabled:opacity-50 cursor-pointer"
+          class="min-h-[40px] rounded-none border border-[#D4D4D8] border-l-[3px] border-l-[#181524] bg-[#FFD6EC] px-3 py-1.5 text-left text-[11px] font-bold text-[#181524] transition-colors hover:border-[#181524] disabled:opacity-50 cursor-pointer md:min-h-[34px]"
+          :class="isMobile ? 'shrink-0 whitespace-nowrap' : 'w-full'"
           @click="handleQuickReply(item)"
         >
           {{ item }}
         </button>
       </div>
 
-      <!-- Optional Student Attempt Inputs -->
+      <!-- Student Attempt Toggle & Modeling Inputs -->
       <div class="flex items-center justify-between pt-0.5">
         <button
           type="button"
-          class="text-[11px] font-bold text-[#52525B] hover:text-[#181524] cursor-pointer"
+          class="min-h-[32px] text-[11px] font-bold text-[#52525B] hover:text-[#181524] cursor-pointer"
           @click="showAttemptFields = !showAttemptFields"
         >
-          {{ showAttemptFields ? '▾ 收合試算數值／算式欄' : '▸ 附上試算數值或算式（供教練診斷）' }}
+          {{ showAttemptFields ? '▾ 收合畢氏試算數值／算式欄' : '▸ 附上試算數值或算式（供教練診斷）' }}
         </button>
         <span
           v-if="store.attemptNumericText || store.attemptFormulaText"
-          class="rounded-[2px] border border-[#181524] bg-[#C9F2FF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+          class="rounded-none border border-[#181524] bg-[#C9F2FF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
         >
           已填寫
         </span>
       </div>
 
-      <div v-if="showAttemptFields" class="grid grid-cols-2 gap-2">
-        <input
-          v-model="store.attemptNumericText"
-          type="number"
-          step="any"
-          placeholder="預測距離（例：6.4）"
-          class="min-h-[36px] rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:border-[#181524] focus:outline-none"
-        />
-        <input
-          v-model="store.attemptFormulaText"
-          type="text"
-          placeholder="算式（例：√(4²+5²)）"
-          class="min-h-[36px] rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:border-[#181524] focus:outline-none"
-        />
+      <div v-if="showAttemptFields" class="space-y-2">
+        <!-- Optional Cuboid Path Selection inside Stage 04 Modeling -->
+        <div
+          v-if="store.shape === 'cuboid'"
+          class="grid grid-cols-3 divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
+          role="group"
+          aria-label="選擇建模展開路徑"
+        >
+          <button
+            v-for="choice in cuboidPathChoices"
+            :key="choice.id"
+            type="button"
+            class="min-h-[36px] text-[11px] font-bold transition-colors cursor-pointer"
+            :class="
+              store.selectedAttemptPathId === choice.id
+                ? `${choice.bgClass} text-[#181524]`
+                : 'bg-[#FFFFFF] text-[#52525B] hover:bg-[#FAFAFA]'
+            "
+            @click="store.selectCuboidPath(choice.id)"
+          >
+            {{ choice.label }}
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <input
+            v-model="store.attemptNumericText"
+            type="number"
+            step="any"
+            placeholder="預測距離（例：6.4）"
+            class="min-h-[40px] rounded-none border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:border-[#181524] focus:outline-none"
+          />
+          <input
+            v-model="store.attemptFormulaText"
+            type="text"
+            placeholder="算式（例：√(4²+5²)）"
+            class="min-h-[40px] rounded-none border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:border-[#181524] focus:outline-none"
+          />
+        </div>
       </div>
 
-      <!-- Main Input Bar (Connected Input + Send Button) -->
+      <!-- Main Input Bar (>= 40px touch targets) -->
       <form class="flex items-center gap-2" @submit.prevent="handleSend">
         <input
           v-model="draftMessage"
           type="text"
-          placeholder="說說你的觀察或疑問..."
-          class="min-h-[40px] flex-1 rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-3 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:outline-none"
+          :placeholder="isModelingStage ? '說明你的列式想法，或直接點右側送出試算...' : '說說你的觀察或疑問...'"
+          class="min-h-[42px] min-w-0 flex-1 rounded-none border border-[#181524] bg-[#FFFFFF] px-3 text-xs text-[#181524] placeholder:text-[#A1A1AA] focus:outline-none"
         />
         <button
           type="submit"
-          :disabled="store.isCoachThinking || !draftMessage.trim()"
-          class="min-h-[40px] min-w-[64px] rounded-[2px] border border-[#181524] bg-[#181524] px-3.5 text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"
+          :disabled="
+            store.isCoachThinking ||
+            (!draftMessage.trim() && !store.attemptNumericText.trim() && !store.attemptFormulaText.trim())
+          "
+          class="min-h-[42px] shrink-0 rounded-none border border-[#181524] bg-[#181524] px-3.5 text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"
         >
-          送出
+          {{ isModelingStage && !draftMessage.trim() ? '送出診斷' : '送出' }}
         </button>
       </form>
     </div>

@@ -1,12 +1,36 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CuboidPathId, FaceId } from '@/contracts/api'
+import type { CameraPreset, CuboidDimensions, CuboidPathId, FaceId } from '@/contracts/api'
 import MathFormula from '@/components/MathFormula.vue'
 import { NET_PRESETS, useInquiryStore } from '@/stores/inquiry'
+
+const props = withDefaults(
+  defineProps<{
+    /** When rendered inside the Mobile Bottom Sheet, 'paths' shows dimensions+paths and 'net' shows the 5x5 net grid directly */
+    mobileMode?: 'paths' | 'net' | null
+  }>(),
+  {
+    mobileMode: null,
+  },
+)
 
 const store = useInquiryStore()
 
 const gridIndices = [0, 1, 2, 3, 4]
+
+const cameraPresets: Array<{ id: CameraPreset; label: string }> = [
+  { id: 'isometric', label: '等角' },
+  { id: 'front', label: '正面' },
+  { id: 'top', label: '俯視' },
+  { id: 'side', label: '側面' },
+  { id: 'net_2d', label: '2D' },
+]
+
+const cuboidDimControls: Array<{ key: keyof CuboidDimensions; label: string; symbol: string }> = [
+  { key: 'length', label: '長', symbol: 'L' },
+  { key: 'width', label: '寬', symbol: 'W' },
+  { key: 'height', label: '高', symbol: 'H' },
+]
 
 const faceLabels: Record<FaceId, string> = {
   front: '前面',
@@ -26,6 +50,14 @@ const pathIdentityColor: Record<CuboidPathId, { bgClass: string; shortTag: strin
   front_top: { bgClass: 'bg-[#D6B8FF]', shortTag: '前＋頂' },
   right_top: { bgClass: 'bg-[#FFB3DE]', shortTag: '左＋頂' },
 }
+
+const isMobileSheet = computed(() => props.mobileMode !== null)
+
+const effectiveCuboidView = computed<'dimensions' | 'net'>(() => {
+  if (props.mobileMode === 'net') return 'net'
+  if (props.mobileMode === 'paths') return 'dimensions'
+  return store.sync2DTab
+})
 
 const selectedCellSet = computed(() => {
   const set = new Set<string>()
@@ -59,6 +91,16 @@ function getNetCellClass(row: number, col: number): string {
     return 'border-[#BE185D] bg-[#FFB3DE] text-[#BE185D]'
   }
   return 'border-[#181524] bg-[#A9C8FF] text-[#181524]'
+}
+
+function onCuboidDimInput(key: keyof CuboidDimensions, event: Event, immediate: boolean) {
+  const val = Number((event.target as HTMLInputElement).value)
+  store.updateCuboidDimension(key, val, immediate)
+}
+
+function onCylinderDimInput(key: 'radius' | 'height', event: Event, immediate: boolean) {
+  const val = Number((event.target as HTMLInputElement).value)
+  store.updateCylinderDimension(key, val, immediate)
 }
 
 // Cylinder SVG unfolded rectangle normalized geometry
@@ -107,17 +149,17 @@ const cylinderSvgData = computed(() => {
     class="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FFFFFF]"
     aria-label="2D 同步表徵與路徑展開面板"
   >
-    <div class="panel-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <div class="panel-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5 md:p-4">
       <!-- ==================== CUBOID MODE ==================== -->
       <template v-if="store.shape === 'cuboid'">
-        <!-- Connected Sub-Mode Segmented Control + Current Dimensions -->
-        <div class="flex items-center justify-between gap-2">
+        <!-- Desktop/Tablet Connected Sub-Mode Segmented Control (Hidden in Mobile Sheet because tabs are at sheet top) -->
+        <div v-if="!isMobileSheet" class="flex items-center justify-between gap-2">
           <div
-            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="inline-flex divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
           >
             <button
               type="button"
-              class="min-h-[32px] px-2.5 text-xs font-bold transition-colors cursor-pointer"
+              class="min-h-[34px] px-2.5 text-xs font-bold transition-colors cursor-pointer"
               :class="
                 store.sync2DTab === 'dimensions'
                   ? 'bg-[#D6B8FF] text-[#181524]'
@@ -129,7 +171,7 @@ const cylinderSvgData = computed(() => {
             </button>
             <button
               type="button"
-              class="min-h-[32px] px-2.5 text-xs font-bold transition-colors cursor-pointer"
+              class="min-h-[34px] px-2.5 text-xs font-bold transition-colors cursor-pointer"
               :class="
                 store.sync2DTab === 'net'
                   ? 'bg-[#D6B8FF] text-[#181524]'
@@ -150,14 +192,65 @@ const cylinderSvgData = computed(() => {
           </span>
         </div>
 
-        <!-- CUBOID SUB-TAB 1: 3 Unfold Paths Comparison -->
-        <div v-if="store.sync2DTab === 'dimensions'" class="space-y-3.5">
+        <!-- CUBOID VIEW 1: Dimensions (Mobile) + 3 Unfold Paths Comparison -->
+        <div v-if="effectiveCuboidView === 'dimensions'" class="space-y-3.5">
+          <!-- Mobile Inline Dimension Sliders & Camera Presets (Touch >= 40px) -->
+          <div
+            v-if="isMobileSheet"
+            class="space-y-3 rounded-none border border-[#181524] bg-[#FAFAFA] p-3"
+          >
+            <div class="grid grid-cols-3 gap-2.5">
+              <label
+                v-for="dim in cuboidDimControls"
+                :key="dim.key"
+                class="flex flex-col"
+              >
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span class="text-[#52525B]">{{ dim.label }}({{ dim.symbol }})</span>
+                  <span class="tabular-nums text-[#181524]">{{ store.cuboidDimensions[dim.key] }}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="12"
+                  step="0.5"
+                  :value="store.cuboidDimensions[dim.key]"
+                  :aria-label="`調整 ${dim.symbol}`"
+                  class="dim-slider mt-1.5 h-8 w-full"
+                  @input="onCuboidDimInput(dim.key, $event, false)"
+                  @change="onCuboidDimInput(dim.key, $event, true)"
+                />
+              </label>
+            </div>
+
+            <div
+              class="grid grid-cols-5 divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
+              role="group"
+              aria-label="手機版視角切換"
+            >
+              <button
+                v-for="preset in cameraPresets"
+                :key="preset.id"
+                type="button"
+                class="min-h-[40px] text-xs font-bold transition-colors cursor-pointer"
+                :class="
+                  store.cameraPreset === preset.id
+                    ? 'bg-[#D6B8FF] text-[#181524]'
+                    : 'bg-[#FFFFFF] text-[#52525B]'
+                "
+                @click="store.setCameraPresetDirect(preset.id)"
+              >
+                {{ preset.label }}
+              </button>
+            </div>
+          </div>
+
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <h2 class="text-xs font-bold text-[#181524]">表面展開路徑分析</h2>
               <span
                 v-if="store.cuboidAnalysis?.hasTie"
-                class="rounded-[2px] border border-[#181524] bg-[#FFB3DE] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+                class="rounded-none border border-[#181524] bg-[#FFB3DE] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
               >
                 {{ store.cuboidAnalysis.optimalPathIds.length }} 路平手
               </span>
@@ -165,7 +258,7 @@ const cylinderSvgData = computed(() => {
 
             <button
               type="button"
-              class="min-h-[32px] rounded-[2px] border px-3 text-xs font-bold transition-colors cursor-pointer"
+              class="min-h-[40px] rounded-none border px-3 text-xs font-bold transition-colors cursor-pointer md:min-h-[34px]"
               :class="
                 store.comparedPathIds.length >= 3
                   ? 'border-[#181524] bg-[#181524] text-[#FFFFFF]'
@@ -183,7 +276,7 @@ const cylinderSvgData = computed(() => {
               v-for="path in store.cuboidAnalysis.paths"
               :key="path.pathId"
               type="button"
-              class="w-full rounded-[2px] border p-3.5 text-left transition-colors cursor-pointer"
+              class="w-full rounded-none border p-3.5 text-left transition-colors cursor-pointer"
               :class="
                 store.activeUnfoldMode === path.pathId
                   ? 'border-[#181524] bg-[#FAFAFA]'
@@ -193,18 +286,16 @@ const cylinderSvgData = computed(() => {
             >
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5">
-                  <!-- Solid Pastel Path Identifier Tag (#A9C8FF / #D6B8FF / #FFB3DE) -->
                   <span
-                    class="inline-flex items-center rounded-[2px] border border-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+                    class="inline-flex items-center rounded-none border border-[#181524] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
                     :class="pathIdentityColor[path.pathId].bgClass"
                   >
                     {{ pathIdentityColor[path.pathId].shortTag }}
                   </span>
 
-                  <!-- Optimal Path Highlight Badge (#FFB3DE) -->
                   <span
                     v-if="isPathOptimal(path.pathId)"
-                    class="rounded-[2px] border border-[#181524] bg-[#FFB3DE] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+                    class="rounded-none border border-[#181524] bg-[#FFB3DE] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
                   >
                     {{ store.cuboidAnalysis.hasTie ? '並列最短' : '最短路徑' }}
                   </span>
@@ -220,7 +311,7 @@ const cylinderSvgData = computed(() => {
 
               <div class="mt-2 text-xs font-medium text-[#52525B]">{{ path.label }}</div>
 
-              <div class="mt-2.5 rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] px-3 py-2 text-xs">
+              <div class="mt-2.5 overflow-x-auto rounded-none border border-[#D4D4D8] bg-[#FFFFFF] px-3 py-2 text-xs">
                 <MathFormula :latex="path.substitutedLatex" />
               </div>
 
@@ -234,50 +325,50 @@ const cylinderSvgData = computed(() => {
           <!-- Concise General Rule Card -->
           <div
             v-if="store.cuboidAnalysis"
-            class="space-y-1.5 rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] p-3.5"
+            class="space-y-1.5 rounded-none border border-[#D4D4D8] bg-[#FAFAFA] p-3.5"
           >
             <div class="text-[11px] font-bold text-[#52525B]">長方體表面最短距離規律</div>
             <MathFormula :latex="store.cuboidAnalysis.generalRuleLatex" block />
             <p class="text-[11px] leading-relaxed text-[#71717A]">
-              底部控制列可直接調整 L、W、H 與展開進度，試著調成正方體觀察三路平手現象。
+              調整 L、W、H 與展開進度，試著調成正方體觀察三路平手現象。
             </p>
           </div>
         </div>
 
-        <!-- CUBOID SUB-TAB 2: 5x5 Net Grid Builder -->
-        <div v-else class="space-y-4">
+        <!-- CUBOID VIEW 2: Adaptive 5x5 Net Grid Builder -->
+        <div v-else class="space-y-3.5">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-bold text-[#181524]">點選 6 格拼出立體展開圖</h2>
             <span
-              class="rounded-[2px] border border-[#181524] bg-[#A9C8FF] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#181524]"
+              class="rounded-none border border-[#181524] bg-[#A9C8FF] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#181524]"
             >
               {{ store.netCells.length }} / 6 格
             </span>
           </div>
 
-          <!-- Preset Rectangular Buttons -->
+          <!-- Preset Rectangular Buttons (>= 40px touch height on mobile) -->
           <div class="flex flex-wrap gap-1.5">
             <button
               v-for="preset in NET_PRESETS"
               :key="preset.id"
               type="button"
-              class="min-h-[30px] rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] px-2.5 text-[11px] font-bold text-[#181524] transition-colors hover:border-[#181524] hover:bg-[#C9F2FF] cursor-pointer"
+              class="min-h-[40px] rounded-none border border-[#D4D4D8] bg-[#FAFAFA] px-2.5 text-[11px] font-bold text-[#181524] transition-colors hover:border-[#181524] hover:bg-[#C9F2FF] cursor-pointer md:min-h-[32px]"
               @click="store.applyNetPreset(preset)"
             >
               {{ preset.label }}
             </button>
             <button
               type="button"
-              class="min-h-[30px] rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-[11px] font-bold text-[#71717A] hover:border-[#181524] hover:text-[#181524] cursor-pointer"
+              class="min-h-[40px] rounded-none border border-[#D4D4D8] bg-[#FFFFFF] px-2.5 text-[11px] font-bold text-[#71717A] hover:border-[#181524] hover:text-[#181524] cursor-pointer md:min-h-[32px]"
               @click="store.clearNetCells()"
             >
               清空
             </button>
           </div>
 
-          <!-- Interactive Sharp 5x5 Grid (#A9C8FF selected cells) -->
+          <!-- Adaptive Square 5x5 Grid (aspect-square fills panel width cleanly for finger taps) -->
           <div
-            class="grid grid-cols-5 gap-1.5 rounded-[2px] border border-[#181524] bg-[#FAFAFA] p-2.5"
+            class="mx-auto grid w-full max-w-[320px] grid-cols-5 gap-1.5 rounded-none border border-[#181524] bg-[#FAFAFA] p-2"
             role="grid"
             aria-label="5乘5立體展開圖網格"
           >
@@ -286,7 +377,7 @@ const cylinderSvgData = computed(() => {
                 v-for="c in gridIndices"
                 :key="`${r}-${c}`"
                 type="button"
-                class="aspect-square min-h-[44px] rounded-[2px] border text-xs font-bold transition-colors cursor-pointer"
+                class="aspect-square w-full min-h-[44px] rounded-none border text-xs font-bold transition-colors cursor-pointer"
                 :class="getNetCellClass(r, c)"
                 :aria-label="`第 ${r + 1} 列第 ${c + 1} 欄`"
                 @click="store.toggleNetCell(r, c)"
@@ -305,7 +396,7 @@ const cylinderSvgData = computed(() => {
           <!-- Live Validation Feedback Card -->
           <div
             v-if="netValidation"
-            class="rounded-[2px] border p-3.5 text-xs leading-relaxed"
+            class="rounded-none border p-3.5 text-xs leading-relaxed"
             :class="
               netValidation.isValid
                 ? 'border-[#181524] bg-[#C9F2FF] text-[#181524]'
@@ -329,7 +420,7 @@ const cylinderSvgData = computed(() => {
               <span
                 v-for="face in netValidation.coveredFaces"
                 :key="face"
-                class="rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
+                class="rounded-none border border-[#181524] bg-[#FFFFFF] px-2 py-0.5 text-[10px] font-bold text-[#181524]"
               >
                 {{ faceLabels[face] }}
               </span>
@@ -338,18 +429,18 @@ const cylinderSvgData = computed(() => {
 
           <!-- Connected 3D Fold / Flatten Action Bar -->
           <div
-            class="grid grid-cols-2 divide-x divide-[#181524] overflow-hidden rounded-[2px] border border-[#181524]"
+            class="grid grid-cols-2 divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
           >
             <button
               type="button"
-              class="min-h-[38px] bg-[#181524] text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 cursor-pointer"
+              class="min-h-[42px] bg-[#181524] text-xs font-bold text-[#FFFFFF] transition-opacity hover:opacity-90 cursor-pointer"
               @click="store.dispatchSceneActions([{ type: 'set_unfold', progress: 0, durationMs: 850 }])"
             >
               3D 摺疊檢核
             </button>
             <button
               type="button"
-              class="min-h-[38px] bg-[#FFFFFF] text-xs font-bold text-[#181524] hover:bg-[#FAFAFA] cursor-pointer"
+              class="min-h-[42px] bg-[#FFFFFF] text-xs font-bold text-[#181524] hover:bg-[#FAFAFA] cursor-pointer"
               @click="store.dispatchSceneActions([{ type: 'set_unfold', progress: 1, durationMs: 700 }])"
             >
               攤平檢視
@@ -361,6 +452,98 @@ const cylinderSvgData = computed(() => {
       <!-- ==================== CYLINDER MODE ==================== -->
       <template v-else>
         <div class="space-y-4">
+          <!-- Mobile Inline Cylinder Sliders & Camera Presets -->
+          <div
+            v-if="isMobileSheet"
+            class="space-y-3 rounded-none border border-[#181524] bg-[#FAFAFA] p-3"
+          >
+            <div class="grid grid-cols-2 gap-3">
+              <label class="flex flex-col">
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span class="text-[#52525B]">半徑 (r)</span>
+                  <span class="tabular-nums text-[#181524]">{{ store.cylinderDimensions.radius }}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="8"
+                  step="0.5"
+                  :value="store.cylinderDimensions.radius"
+                  aria-label="調整半徑 r"
+                  class="dim-slider mt-1.5 h-8 w-full"
+                  @input="onCylinderDimInput('radius', $event, false)"
+                  @change="onCylinderDimInput('radius', $event, true)"
+                />
+              </label>
+
+              <label class="flex flex-col">
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span class="text-[#52525B]">高 (h)</span>
+                  <span class="tabular-nums text-[#181524]">{{ store.cylinderDimensions.height }}</span>
+                </div>
+                <input
+                  type="range"
+                  min="2"
+                  max="15"
+                  step="0.5"
+                  :value="store.cylinderDimensions.height"
+                  aria-label="調整高 h"
+                  class="dim-slider mt-1.5 h-8 w-full"
+                  @input="onCylinderDimInput('height', $event, false)"
+                  @change="onCylinderDimInput('height', $event, true)"
+                />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]">
+              <button
+                type="button"
+                class="min-h-[40px] text-xs font-bold cursor-pointer"
+                :class="
+                  store.cylinderDimensions.arcFraction === 0.5
+                    ? 'bg-[#D6B8FF] text-[#181524]'
+                    : 'bg-[#FFFFFF] text-[#52525B]'
+                "
+                @click="store.updateCylinderDimension('arcFraction', 0.5, true)"
+              >
+                半圈 πr (0.5)
+              </button>
+              <button
+                type="button"
+                class="min-h-[40px] text-xs font-bold cursor-pointer"
+                :class="
+                  store.cylinderDimensions.arcFraction === 1.0
+                    ? 'bg-[#D6B8FF] text-[#181524]'
+                    : 'bg-[#FFFFFF] text-[#52525B]'
+                "
+                @click="store.updateCylinderDimension('arcFraction', 1.0, true)"
+              >
+                全圈 2πr (1.0)
+              </button>
+            </div>
+
+            <div
+              class="grid grid-cols-5 divide-x divide-[#181524] overflow-hidden rounded-none border border-[#181524]"
+              role="group"
+              aria-label="手機版視角切換"
+            >
+              <button
+                v-for="preset in cameraPresets"
+                :key="preset.id"
+                type="button"
+                class="min-h-[40px] text-xs font-bold cursor-pointer"
+                :class="
+                  store.cameraPreset === preset.id
+                    ? 'bg-[#D6B8FF] text-[#181524]'
+                    : 'bg-[#FFFFFF] text-[#52525B]'
+                "
+                @click="store.setCameraPresetDirect(preset.id)"
+              >
+                {{ preset.label }}
+              </button>
+            </div>
+          </div>
+
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-bold text-[#181524]">圓柱側面 2D 展開圖</h2>
             <span class="font-mono text-[11px] font-bold text-[#71717A]">
@@ -368,10 +551,10 @@ const cylinderSvgData = computed(() => {
             </span>
           </div>
 
-          <!-- Sharp Flat Pastel 2D Unfolded Rectangle SVG -->
+          <!-- Sharp Right-Angle Flat Pastel 2D Unfolded Rectangle SVG -->
           <div
             v-if="cylinderSvgData && store.cylinderAnalysis"
-            class="rounded-[2px] border border-[#181524] bg-[#FAFAFA] p-3.5"
+            class="rounded-none border border-[#181524] bg-[#FAFAFA] p-3.5"
           >
             <svg
               :viewBox="`0 0 ${cylinderSvgData.viewW} ${cylinderSvgData.viewH}`"
@@ -387,7 +570,7 @@ const cylinderSvgData = computed(() => {
                 fill="#A9C8FF"
                 stroke="#181524"
                 stroke-width="2"
-                rx="2"
+                rx="0"
               />
               <line
                 :x1="cylinderSvgData.midX"
@@ -412,7 +595,7 @@ const cylinderSvgData = computed(() => {
                 :y="cylinderSvgData.startY - 5"
                 width="10"
                 height="10"
-                rx="1"
+                rx="0"
                 fill="#FFB3DE"
                 stroke="#181524"
                 stroke-width="2"
@@ -422,7 +605,7 @@ const cylinderSvgData = computed(() => {
                 :y="cylinderSvgData.endY - 5"
                 width="10"
                 height="10"
-                rx="1"
+                rx="0"
                 fill="#C9F2FF"
                 stroke="#181524"
                 stroke-width="2"
@@ -469,26 +652,26 @@ const cylinderSvgData = computed(() => {
 
           <!-- Exact vs π ≈ 3.14 Formula Cards -->
           <div v-if="store.cylinderAnalysis" class="space-y-2.5">
-            <div class="rounded-[2px] border border-[#181524] bg-[#C9F2FF] p-3.5">
+            <div class="rounded-none border border-[#181524] bg-[#C9F2FF] p-3.5">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-bold text-[#181524]">精確值（保留 π）</span>
                 <span class="text-sm font-bold tabular-nums text-[#BE185D]">
                   ≈ {{ store.cylinderAnalysis.exactDistance.toFixed(2) }}
                 </span>
               </div>
-              <div class="mt-2 rounded-[2px] border border-[#181524] bg-[#FFFFFF] px-3 py-2 text-xs">
+              <div class="mt-2 overflow-x-auto rounded-none border border-[#181524] bg-[#FFFFFF] px-3 py-2 text-xs">
                 <MathFormula :latex="store.cylinderAnalysis.substitutedLatex" />
               </div>
             </div>
 
-            <div class="rounded-[2px] border border-[#D4D4D8] bg-[#FAFAFA] p-3.5">
+            <div class="rounded-none border border-[#D4D4D8] bg-[#FAFAFA] p-3.5">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-bold text-[#52525B]">估算值（以 π ≈ 3.14 計算）</span>
                 <span class="text-sm font-bold tabular-nums text-[#181524]">
                   ≈ {{ store.cylinderAnalysis.approx314Distance.toFixed(2) }}
                 </span>
               </div>
-              <div class="mt-2 rounded-[2px] border border-[#D4D4D8] bg-[#FFFFFF] px-3 py-2 text-xs">
+              <div class="mt-2 overflow-x-auto rounded-none border border-[#D4D4D8] bg-[#FFFFFF] px-3 py-2 text-xs">
                 <MathFormula :latex="store.cylinderAnalysis.approx314Latex" />
               </div>
             </div>

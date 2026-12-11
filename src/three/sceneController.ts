@@ -22,6 +22,12 @@ export interface SceneControllerCallbacks {
   onDimensionLabelsChange?: (visible: boolean) => void
 }
 
+export interface SceneViewportInsets {
+  topPx?: number
+  rightPx?: number
+  bottomPx?: number
+}
+
 export interface SceneSyncPayload {
   shape: ShapeType
   cuboidDimensions: CuboidDimensions
@@ -137,9 +143,9 @@ function disposeObject3D(root: THREE.Object3D) {
 }
 
 /**
- * Creates a crisp sharp-cornered (2px micro-bevel) flat solid-pastel tag sprite for 3D labels.
+ * Creates a pure sharp 90-degree flat solid-pastel rectangular tag sprite for 3D labels.
  */
-function createPillCapsuleSprite(
+function createSharpTagSprite(
   text: string,
   options?: { bgColor?: string; textColor?: string; borderColor?: string; scale?: number },
 ): THREE.Sprite {
@@ -152,7 +158,7 @@ function createPillCapsuleSprite(
   if (ctx) {
     ctx.font = `700 ${fontSize}px "Noto Sans TC", "Segoe UI", sans-serif`
     const metrics = ctx.measureText(text)
-    const width = Math.max(72, Math.ceil(metrics.width + paddingX * 2))
+    const width = Math.max(70, Math.ceil(metrics.width + paddingX * 2))
     const height = fontSize + paddingY * 2
     canvas.width = width
     canvas.height = height
@@ -162,25 +168,12 @@ function createPillCapsuleSprite(
     ctx.textBaseline = 'middle'
 
     const border = 3
-    const radius = 4
-
     ctx.fillStyle = options?.bgColor ?? '#FFFFFF'
     ctx.strokeStyle = options?.borderColor ?? '#181524'
     ctx.lineWidth = border
 
-    ctx.beginPath()
-    ctx.moveTo(border + radius, border)
-    ctx.lineTo(width - border - radius, border)
-    ctx.quadraticCurveTo(width - border, border, width - border, border + radius)
-    ctx.lineTo(width - border, height - border - radius)
-    ctx.quadraticCurveTo(width - border, height - border, width - border - radius, height - border)
-    ctx.lineTo(border + radius, height - border)
-    ctx.quadraticCurveTo(border, height - border, border, height - border - radius)
-    ctx.lineTo(border, border + radius)
-    ctx.quadraticCurveTo(border, border, border + radius, border)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
+    ctx.fillRect(border / 2, border / 2, width - border, height - border)
+    ctx.strokeRect(border / 2, border / 2, width - border, height - border)
 
     ctx.fillStyle = options?.textColor ?? '#181524'
     ctx.fillText(text, width / 2, height / 2 + 1)
@@ -238,7 +231,7 @@ function createMattePastelPlane(
 }
 
 /**
- * Creates a crisp 3D path rendered with TubeGeometry (both solid continuous tubes and dashed 3D tube segments)
+ * Creates a crisp 3D path rendered with TubeGeometry (solid tubes & dashed 3D tube segments)
  * for unmistakable contrast against matte pastel surfaces.
  */
 function createPathTube(
@@ -260,7 +253,6 @@ function createPathTube(
 
   if (style === 'solid') {
     if (points.length >= 6) {
-      // Smooth curved surface path (e.g. cylinder helix)
       const curve = new THREE.CatmullRomCurve3(points)
       const tubeGeo = new THREE.TubeGeometry(curve, 64, radius, 12, false)
       const tubeMesh = new THREE.Mesh(tubeGeo, mat)
@@ -269,7 +261,6 @@ function createPathTube(
       return group
     }
 
-    // Piecewise-linear cuboid path: TubeGeometry per straight segment + crisp joint sphere at crease bend
     for (let i = 0; i < points.length - 1; i++) {
       const p1 = points[i]
       const p2 = points[i + 1]
@@ -292,7 +283,6 @@ function createPathTube(
     return group
   }
 
-  // Dashed 3D TubeGeometry segments along the polyline
   const dashLen = 0.28
   const gapLen = 0.19
   const dashRadius = radius * 0.78
@@ -380,8 +370,13 @@ export class UnfoldSceneController {
   private readonly edgeHighlightGroup: THREE.Group
   private readonly softShadowDisc: THREE.Mesh
 
-  // Right sidebar visual framing offset (keeps model centered in visible canvas)
+  // Responsive viewport framing & orientation state
+  private topInsetPx = 0
   private rightInsetPx = 0
+  private bottomInsetPx = 0
+  private isCompactViewport = false
+  private isPortraitViewport = false
+  private lastCameraPreset: CameraPreset = 'isometric'
 
   // Current logical state
   private shape: ShapeType = 'cuboid'
@@ -442,8 +437,11 @@ export class UnfoldSceneController {
 
     const width = Math.max(container.clientWidth, 320)
     const height = Math.max(container.clientHeight, 240)
+    this.isCompactViewport = width < 768
+    this.isPortraitViewport = width < height
 
-    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 200)
+    const initialFov = this.isCompactViewport && this.isPortraitViewport ? 46 : 40
+    this.camera = new THREE.PerspectiveCamera(initialFov, width / height, 0.1, 200)
     this.camera.position.set(8.8, 6.8, 10.2)
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -452,12 +450,14 @@ export class UnfoldSceneController {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.domElement.style.touchAction = 'none'
+    this.renderer.domElement.style.display = 'block'
     this.container.appendChild(this.renderer.domElement)
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.08
-    this.controls.maxDistance = 60
+    this.controls.maxDistance = 65
     this.controls.minDistance = 2.8
     this.controls.target.set(0, 1.4, 0)
 
@@ -480,7 +480,7 @@ export class UnfoldSceneController {
     fillLight.position.set(-10, 8, -8)
     this.scene.add(hemiLight, keyLight, fillLight)
 
-    // Invisible shadow catcher + subtle soft contact shadow right beneath model (NO GridHelper)
+    // Soft model shadow catcher + subtle contact shadow right beneath model
     const shadowCatcher = new THREE.Mesh(
       new THREE.PlaneGeometry(50, 50),
       new THREE.ShadowMaterial({ color: EDGE_INK_COLOR, opacity: 0.08 }),
@@ -515,8 +515,10 @@ export class UnfoldSceneController {
     this.startLoop()
   }
 
-  public setViewportRightInset(insetPx: number) {
-    this.rightInsetPx = Math.max(0, insetPx)
+  public setViewportInsets(insets: SceneViewportInsets) {
+    this.topInsetPx = Math.max(0, insets.topPx ?? 0)
+    this.rightInsetPx = Math.max(0, insets.rightPx ?? 0)
+    this.bottomInsetPx = Math.max(0, insets.bottomPx ?? 0)
     this.applyCameraViewportOffset()
   }
 
@@ -524,11 +526,27 @@ export class UnfoldSceneController {
     if (this.disposed) return
     const width = Math.max(this.container.clientWidth, 1)
     const height = Math.max(this.container.clientHeight, 1)
-    if (width >= 960 && this.rightInsetPx > 0) {
-      // Shift view window right so the 3D subject stays centered in the open canvas left of the floating sidebar
-      this.camera.setViewOffset(width, height, Math.round(this.rightInsetPx * 0.45), 0, width, height)
+
+    let offsetX = 0
+    let offsetY = 0
+
+    if (width >= 1024 && this.rightInsetPx > 0) {
+      // Desktop: shift view window right so 3D model centers in open area left of 360px sidebar
+      offsetX = Math.round(this.rightInsetPx * 0.45)
+    } else if (width < 768 && (this.bottomInsetPx > 0 || this.topInsetPx > 0)) {
+      // Mobile: positive Y shifts 3D subject UP into center of visible canvas above Bottom Sheet
+      offsetY = Math.round((this.bottomInsetPx - this.topInsetPx) * 0.48)
+    }
+
+    if (offsetX !== 0 || offsetY !== 0) {
+      this.camera.setViewOffset(width, height, offsetX, offsetY, width, height)
     } else {
       this.camera.clearViewOffset()
+    }
+
+    const desiredFov = width < 768 && width < height ? 46 : 40
+    if (this.camera.fov !== desiredFov) {
+      this.camera.fov = desiredFov
     }
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
@@ -538,8 +556,22 @@ export class UnfoldSceneController {
     if (this.disposed) return
     const width = Math.max(this.container.clientWidth, 1)
     const height = Math.max(this.container.clientHeight, 1)
+
+    const wasCompact = this.isCompactViewport
+    const wasPortrait = this.isPortraitViewport
+    this.isCompactViewport = width < 768
+    this.isPortraitViewport = width < height
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.setSize(width, height)
     this.applyCameraViewportOffset()
+
+    if (wasCompact !== this.isCompactViewport) {
+      this.rebuildOverlaysAndLabels()
+    }
+    if (wasPortrait !== this.isPortraitViewport) {
+      void this.focusCamera(this.lastCameraPreset, 320)
+    }
   }
 
   private updateSoftShadowFootprint() {
@@ -567,7 +599,6 @@ export class UnfoldSceneController {
       if (this.disposed) return
       this.rafId = window.requestAnimationFrame(tick)
 
-      // Update unfold progress tween
       if (this.unfoldTween) {
         const { startVal, endVal, startTime, durationMs, resolve } = this.unfoldTween
         const elapsed = now - startTime
@@ -582,7 +613,6 @@ export class UnfoldSceneController {
         }
       }
 
-      // Update smooth camera preset tween
       if (this.cameraTween) {
         const { startPos, endPos, startTarget, endTarget, startTime, durationMs, resolve } =
           this.cameraTween
@@ -676,7 +706,7 @@ export class UnfoldSceneController {
     }
 
     if (shapeChanged || netModeChanged) {
-      this.focusCamera(this.netFoldMode ? 'top' : 'isometric', 450)
+      void this.focusCamera(this.netFoldMode ? 'top' : 'isometric', 450)
     }
   }
 
@@ -837,6 +867,7 @@ export class UnfoldSceneController {
   }
 
   public focusCamera(preset: CameraPreset, durationMs = 480): Promise<void> {
+    this.lastCameraPreset = preset
     const { target, distance } = this.computeFraming()
     const endPos = new THREE.Vector3()
 
@@ -887,11 +918,20 @@ export class UnfoldSceneController {
     })
   }
 
+  /**
+   * Computes optimal camera framing distance with automatic portrait aspect compensation (width < height)
+   * so unfolded cuboids & cylinders never clip horizontally on narrow mobile screens.
+   */
   private computeFraming(): { target: THREE.Vector3; distance: number } {
+    const width = Math.max(this.container.clientWidth, 1)
+    const height = Math.max(this.container.clientHeight, 1)
+    const aspect = width / height
+    const portraitMultiplier = aspect < 1 ? Math.min(1.75, 1.06 / Math.max(aspect, 0.5)) : 1
+
     if (this.shape === 'cuboid' && this.netFoldMode) {
       return {
         target: new THREE.Vector3(0, 0.7, 0),
-        distance: 12.2,
+        distance: 12.2 * portraitMultiplier,
       }
     }
 
@@ -903,7 +943,7 @@ export class UnfoldSceneController {
       const centerY = H / 2 + unfoldFactor * (W * 0.1)
       return {
         target: new THREE.Vector3(centerX, centerY, 0),
-        distance: Math.max(8.2, span * 1.65),
+        distance: Math.max(8.2, span * 1.65) * portraitMultiplier,
       }
     }
 
@@ -912,7 +952,7 @@ export class UnfoldSceneController {
     const span = Math.max(h, 2 * r + (unfoldedWidth - 2 * r) * this.unfoldProgress, 5)
     return {
       target: new THREE.Vector3(0, h / 2, r * this.unfoldProgress * 0.5),
-      distance: Math.max(9.8, span * 1.48),
+      distance: Math.max(9.8, span * 1.48) * portraitMultiplier,
     }
   }
 
@@ -961,13 +1001,11 @@ export class UnfoldSceneController {
     root.position.set(-L / 2, 0, -W / 2)
     this.dynamicGroup.add(root)
 
-    // 1. Front face (Primary Pastel #A9C8FF)
     const front = createMattePastelPlane(L, H, FACE_BASE_COLORS.front)
     front.group.position.set(L / 2, H / 2, W)
     this.faceMaterials.set('front', front.material)
     root.add(front.group)
 
-    // 2. Right face (Auxiliary Pastel #C9F2FF)
     const rightPivot = new THREE.Group()
     rightPivot.position.set(L, 0, W)
     const right = createMattePastelPlane(W, H, FACE_BASE_COLORS.right)
@@ -977,7 +1015,6 @@ export class UnfoldSceneController {
     rightPivot.add(right.group)
     root.add(rightPivot)
 
-    // 3. Back face
     const backPivot = new THREE.Group()
     backPivot.position.set(0, 0, -W)
     const back = createMattePastelPlane(L, H, FACE_BASE_COLORS.back)
@@ -987,7 +1024,6 @@ export class UnfoldSceneController {
     backPivot.add(back.group)
     rightPivot.add(backPivot)
 
-    // 4. Left face
     const leftPivot = new THREE.Group()
     leftPivot.position.set(0, 0, W)
     const left = createMattePastelPlane(W, H, FACE_BASE_COLORS.left)
@@ -997,7 +1033,6 @@ export class UnfoldSceneController {
     leftPivot.add(left.group)
     root.add(leftPivot)
 
-    // 5. Bottom face
     const bottomPivot = new THREE.Group()
     bottomPivot.position.set(0, 0, W)
     const bottom = createMattePastelPlane(L, W, FACE_BASE_COLORS.bottom)
@@ -1007,7 +1042,6 @@ export class UnfoldSceneController {
     bottomPivot.add(bottom.group)
     root.add(bottomPivot)
 
-    // 6. Top face
     const topAttachedToLeft = this.activeUnfoldMode === 'right_top'
     const topPivot = new THREE.Group()
     const top = createMattePastelPlane(L, W, FACE_BASE_COLORS.top)
@@ -1040,11 +1074,11 @@ export class UnfoldSceneController {
     this.dynamicGroup.add(root)
 
     if (this.netCells.length === 0) {
-      const hintSprite = createPillCapsuleSprite('請在右側 5×5 網格點選方格', {
+      const hintSprite = createSharpTagSprite('請在 5×5 網格點選方格', {
         bgColor: '#C9F2FF',
         borderColor: '#181524',
         textColor: '#181524',
-        scale: 0.0085,
+        scale: this.isCompactViewport ? 0.007 : 0.0085,
       })
       hintSprite.position.set(0, 1.2, 0)
       root.add(hintSprite)
@@ -1078,13 +1112,13 @@ export class UnfoldSceneController {
     const makeTileMaterial = (cell: NetCell): THREE.MeshStandardMaterial => {
       const key = `${cell.row},${cell.col}`
       const isOverlap = overlapSet.has(key)
-      let color = PASTEL_PRIMARY // #A9C8FF default selected net cell
+      let color = PASTEL_PRIMARY
       if (isOverlap) {
-        color = PASTEL_PINK // #FFB3DE vivid overlap highlight paired with #BE185D edges
+        color = PASTEL_PINK
       } else if (isValid) {
-        color = PASTEL_CYAN // #C9F2FF valid folding net
+        color = PASTEL_CYAN
       } else if (isDisconnected) {
-        color = PASTEL_LAVENDER // #D6B8FF disconnected warning
+        color = PASTEL_LAVENDER
       }
 
       return new THREE.MeshStandardMaterial({
@@ -1269,7 +1303,6 @@ export class UnfoldSceneController {
     root.add(borderLines)
     this.cylLateralEdges = borderLines
 
-    // Top circular cap (Auxiliary #C9F2FF)
     const topCapPivot = new THREE.Group()
     topCapPivot.position.set(0, h, r)
     const topCapGeo = new THREE.CircleGeometry(r, 48)
@@ -1296,7 +1329,6 @@ export class UnfoldSceneController {
     root.add(topCapPivot)
     this.cylTopCapPivot = topCapPivot
 
-    // Bottom circular cap (Auxiliary #C9F2FF)
     const bottomCapPivot = new THREE.Group()
     bottomCapPivot.position.set(0, 0, r)
     const bottomCapGeo = new THREE.CircleGeometry(r, 48)
@@ -1480,6 +1512,7 @@ export class UnfoldSceneController {
     const { edge, label } = this.highlightedEdge
     let p1: THREE.Vector3 | null = null
     let p2: THREE.Vector3 | null = null
+    const scaleMul = this.isCompactViewport ? 0.8 : 1
 
     if (this.shape === 'cuboid') {
       const { length: L, width: W, height: H } = this.cuboidDims
@@ -1527,10 +1560,11 @@ export class UnfoldSceneController {
         this.edgeHighlightGroup.add(curveObj)
         if (label) {
           const mid = this.mapCylinderSurfacePoint(c / 2, y + 0.55, this.unfoldProgress, 0.25)
-          const sprite = createPillCapsuleSprite(label, {
+          const sprite = createSharpTagSprite(label, {
             bgColor: '#D6B8FF',
             borderColor: '#181524',
             textColor: '#181524',
+            scale: 0.0072 * scaleMul,
           })
           sprite.position.copy(mid)
           this.edgeHighlightGroup.add(sprite)
@@ -1548,10 +1582,11 @@ export class UnfoldSceneController {
       if (label) {
         const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5)
         mid.y += 0.45
-        const sprite = createPillCapsuleSprite(label, {
+        const sprite = createSharpTagSprite(label, {
           bgColor: '#D6B8FF',
           borderColor: '#181524',
           textColor: '#181524',
+          scale: 0.0072 * scaleMul,
         })
         sprite.position.copy(mid)
         this.edgeHighlightGroup.add(sprite)
@@ -1560,7 +1595,7 @@ export class UnfoldSceneController {
   }
 
   // ============================================================================
-  // Path Overlays & Outward-Normal Offset Dimension Pill Labels
+  // Path Overlays & Responsive Outward-Normal Offset Rectangular Labels
   // ============================================================================
 
   private mapCuboidPoint(
@@ -1706,7 +1741,6 @@ export class UnfoldSceneController {
     const { length: L, width: W, height: H } = this.cuboidDims
     const optimalIds = this.cuboidAnalysis?.optimalPathIds ?? []
 
-    // Ghost comparison wing when comparing right_top & front_top simultaneously while unfolded
     const comparingBothTopModes =
       this.activePaths.length > 1 &&
       this.unfoldProgress > 0.05 &&
@@ -1752,7 +1786,6 @@ export class UnfoldSceneController {
       }
     }
 
-    // Draw TubeGeometry paths with high contrast against pastel faces
     for (const spec of this.activePaths) {
       const pts = this.getCuboidPathPoints(spec.pathId)
       if (pts.length < 2) continue
@@ -1762,7 +1795,6 @@ export class UnfoldSceneController {
         spec.pathId === 'right_top'
       const isOptimal = isCuboidPath && optimalIds.includes(spec.pathId as CuboidPathId)
 
-      // Optimal path uses deep berry crimson #BE185D; non-optimal solid uses deep ink #181524
       const colorHex = isOptimal
         ? OPTIMAL_PATH_COLOR
         : isCuboidPath
@@ -1772,7 +1804,6 @@ export class UnfoldSceneController {
       const pathObj = createPathTube(pts, colorHex, spec.style, radius)
       this.overlayGroup.add(pathObj)
 
-      // Crisp crease crossing sphere
       if (pts.length === 3 && isCuboidPath) {
         const crossPt = pts[1]
         if (crossPt) {
@@ -1787,7 +1818,6 @@ export class UnfoldSceneController {
       }
     }
 
-    // Endpoints A and B markers
     const ptA = this.mapCuboidPoint('front', new THREE.Vector3(0, 0, 0))
     const ptB =
       this.activeUnfoldMode === 'front_right'
@@ -1808,71 +1838,64 @@ export class UnfoldSceneController {
     sphereB.position.copy(ptB)
     this.overlayGroup.add(sphereA, sphereB)
 
-    // ------------------------------------------------------------------------
-    // Lightweight Solid Pastel Pill Capsules Offset Along Outward Edge Normals
-    // (Separates L on bottom-front, H on front-left, W on right-bottom -> ZERO overlap!)
-    // ------------------------------------------------------------------------
+    // Responsive scale & outward normal spacing (compact on mobile < 768px)
     const ox = -L / 2
     const oz = -W / 2
+    const scaleMul = this.isCompactViewport ? 0.78 : 1.0
+    const offsetMul = this.isCompactViewport ? 0.86 : 1.0
 
-    // Start A pill (#FFB3DE) — outward normal away from front-bottom-left corner
     const normalA = new THREE.Vector3(-0.62, -0.58, 0.52).normalize()
-    const labelA = createPillCapsuleSprite('起點 A', {
+    const labelA = createSharpTagSprite(this.isCompactViewport ? 'A' : '起點 A', {
       bgColor: '#FFB3DE',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.0074,
+      scale: 0.0074 * scaleMul,
     })
-    labelA.position.copy(ptA).addScaledVector(normalA, 0.92)
+    labelA.position.copy(ptA).addScaledVector(normalA, 0.92 * offsetMul)
 
-    // End B pill (#C9F2FF) — outward normal away from top-back-right (adapts as faces unfold)
     const normalB = new THREE.Vector3(
       0.58,
       0.66,
       this.unfoldProgress > 0.4 ? 0.48 : -0.48,
     ).normalize()
-    const labelB = createPillCapsuleSprite('終點 B', {
+    const labelB = createSharpTagSprite(this.isCompactViewport ? 'B' : '終點 B', {
       bgColor: '#C9F2FF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.0074,
+      scale: 0.0074 * scaleMul,
     })
-    labelB.position.copy(ptB).addScaledVector(normalB, 0.92)
+    labelB.position.copy(ptB).addScaledVector(normalB, 0.92 * offsetMul)
 
-    // L pill: front-bottom edge midpoint (L/2, 0, W), pushed outward along (0, -0.48, +0.88)
     const midL = new THREE.Vector3(L / 2 + ox, 0, W + oz)
     const normalL = new THREE.Vector3(0, -0.48, 0.88).normalize()
-    const labelL = createPillCapsuleSprite(`L = ${L}`, {
+    const labelL = createSharpTagSprite(`L=${L}`, {
       bgColor: '#FFFFFF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.007,
+      scale: 0.007 * scaleMul,
     })
-    labelL.position.copy(midL).addScaledVector(normalL, 0.78)
+    labelL.position.copy(midL).addScaledVector(normalL, 0.78 * offsetMul)
 
-    // H pill: front-LEFT vertical edge midpoint (0, H/2, W), pushed outward along (-0.82, 0, +0.57)
-    // Placed on left vertical edge so it NEVER collides with W on the right edge while rotating!
     const midH = new THREE.Vector3(ox, H / 2, W + oz)
     const normalH = new THREE.Vector3(-0.82, 0.08, 0.56).normalize()
-    const labelH = createPillCapsuleSprite(`H = ${H}`, {
+    const labelH = createSharpTagSprite(`H=${H}`, {
       bgColor: '#FFFFFF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.007,
+      scale: 0.007 * scaleMul,
     })
-    labelH.position.copy(midH).addScaledVector(normalH, 0.88)
+    labelH.position.copy(midH).addScaledVector(normalH, 0.88 * offsetMul)
 
-    // W pill: right-bottom depth edge midpoint on rightPivot, pushed outward along rotated right-bottom normal
     const angle = (Math.PI / 2) * this.unfoldProgress
     const wLocalMid = new THREE.Vector3(0, 0, -W / 2)
     const wLocalNormal = new THREE.Vector3(0.84, -0.54, 0).normalize()
-    const wLocalPos = wLocalMid.addScaledVector(wLocalNormal, 0.84)
+    const wLocalPos = wLocalMid.addScaledVector(wLocalNormal, 0.84 * offsetMul)
     wLocalPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), -angle)
-    const labelW = createPillCapsuleSprite(`W = ${W}`, {
+    const labelW = createSharpTagSprite(`W=${W}`, {
       bgColor: '#FFFFFF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.007,
+      scale: 0.007 * scaleMul,
     })
     labelW.position.set(L + wLocalPos.x + ox, wLocalPos.y, W + wLocalPos.z + oz)
 
@@ -1883,6 +1906,8 @@ export class UnfoldSceneController {
     const { radius: r, height: h, arcFraction } = this.cylinderDims
     const circumference = 2 * Math.PI * r
     const targetArc = circumference * arcFraction
+    const scaleMul = this.isCompactViewport ? 0.78 : 1.0
+    const offsetMul = this.isCompactViewport ? 0.86 : 1.0
 
     for (const spec of this.activePaths) {
       const pts = this.getCylinderPathPoints(spec.pathId)
@@ -1908,55 +1933,52 @@ export class UnfoldSceneController {
     sphereB.position.copy(ptB)
     this.overlayGroup.add(sphereA, sphereB)
 
-    // Outward-normal offset pill capsules for A, B, h, r/2πr
     const nA = this.mapCylinderOutwardNormal(0, this.unfoldProgress)
       .add(new THREE.Vector3(-0.35, -0.55, 0))
       .normalize()
-    const labelA = createPillCapsuleSprite('起點 A', {
+    const labelA = createSharpTagSprite(this.isCompactViewport ? 'A' : '起點 A', {
       bgColor: '#FFB3DE',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.0085,
+      scale: 0.0085 * scaleMul,
     })
-    labelA.position.copy(ptA).addScaledVector(nA, 1.0)
+    labelA.position.copy(ptA).addScaledVector(nA, 1.0 * offsetMul)
 
     const nB = this.mapCylinderOutwardNormal(targetArc, this.unfoldProgress)
       .add(new THREE.Vector3(0.3, 0.65, 0))
       .normalize()
-    const labelB = createPillCapsuleSprite('終點 B', {
+    const labelB = createSharpTagSprite(this.isCompactViewport ? 'B' : '終點 B', {
       bgColor: '#C9F2FF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.0085,
+      scale: 0.0085 * scaleMul,
     })
-    labelB.position.copy(ptB).addScaledVector(nB, 1.0)
+    labelB.position.copy(ptB).addScaledVector(nB, 1.0 * offsetMul)
 
-    // h pill offset outward along right vertical edge
     const midSeam = this.mapCylinderSurfacePoint(circumference, h / 2, this.unfoldProgress, 0)
     const nH = this.mapCylinderOutwardNormal(circumference, this.unfoldProgress)
       .add(new THREE.Vector3(0.85, 0, 0.2))
       .normalize()
-    const labelH = createPillCapsuleSprite(`h = ${h}`, {
+    const labelH = createSharpTagSprite(`h=${h}`, {
       bgColor: '#FFFFFF',
       textColor: '#181524',
       borderColor: '#181524',
-      scale: 0.008,
+      scale: 0.008 * scaleMul,
     })
-    labelH.position.copy(midSeam).addScaledVector(nH, 1.05)
+    labelH.position.copy(midSeam).addScaledVector(nH, 1.05 * offsetMul)
 
-    // r / 2πr pill offset outward along front-bottom normal
     const midBottom = this.mapCylinderSurfacePoint(circumference / 2, 0, this.unfoldProgress, 0)
     const nR = new THREE.Vector3(0, -0.52, 0.85).normalize()
-    const labelR = createPillCapsuleSprite(
-      this.unfoldProgress > 0.55 ? `2πr ≈ ${(2 * Math.PI * r).toFixed(2)}` : `r = ${r}`,
+    const labelR = createSharpTagSprite(
+      this.unfoldProgress > 0.55 ? `2πr≈${(2 * Math.PI * r).toFixed(1)}` : `r=${r}`,
       {
         bgColor: '#FFFFFF',
         textColor: '#181524',
         borderColor: '#181524',
-        scale: 0.008,
+        scale: 0.008 * scaleMul,
       },
     )
-    labelR.position.copy(midBottom).addScaledVector(nR, 0.96)
+    labelR.position.copy(midBottom).addScaledVector(nR, 0.96 * offsetMul)
 
     this.labelGroup.add(labelA, labelB, labelH, labelR)
   }
