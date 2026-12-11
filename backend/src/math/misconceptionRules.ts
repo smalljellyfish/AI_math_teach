@@ -36,6 +36,8 @@ const OFF_TOPIC_PATTERNS: ReadonlyArray<RegExp> = [
 const MATH_CONTEXT_KEYWORDS =
   /(展開|長方體|正方體|圓柱|路徑|最短|畢氏|根號|直角|斜邊|周長|直徑|半徑|圓周|公式|表面|對角線|摺痕|寬|長|高|π|pi|3\.14|面積|距離|公分|cm|\d)/i;
 
+const UNFOLD_INTENT_PATTERN = /(展開|攤平|比較|三條路徑|三種)/;
+
 /**
  * 判斷輸入數值是否於國中合理四捨五入容差內匹配目標值。
  */
@@ -366,8 +368,14 @@ function diagnoseCuboid(
   }
 
   // 4. 尚未提交明確作答，處於自由提問或觀察階段
-  const defaultActions: SceneAction[] =
-    stage === 'observe_3d'
+  const wantsUnfoldOrCompare = UNFOLD_INTENT_PATTERN.test(input.studentMessage);
+  const defaultActions: SceneAction[] = wantsUnfoldOrCompare
+    ? [
+        { type: 'set_unfold', progress: 1, durationMs: 850 },
+        { type: 'compare_paths', pathIds: ['front_right', 'front_top', 'right_top'] },
+        { type: 'toggle_dimension_labels', visible: true },
+      ]
+    : stage === 'observe_3d'
       ? [
           { type: 'set_unfold', progress: 0, durationMs: 600 },
           { type: 'focus_camera', preset: 'isometric' },
@@ -583,6 +591,7 @@ function diagnoseCylinder(
   }
 
   // 3. 探究進行中
+  const wantsCylinderUnfold = UNFOLD_INTENT_PATTERN.test(input.studentMessage);
   return {
     code: 'EXPLORATION_IN_PROGRESS',
     severity: 'none',
@@ -592,7 +601,11 @@ function diagnoseCylinder(
     expectedConcept: '將圓柱側面沿母線剪開攤平為長方形，觀察寬度與底面圓周長的關係。',
     recommendedSceneActions: [
       { type: 'select_unfold_mode', pathId: 'cylinder_lateral' },
-      { type: 'set_unfold', progress: stage === 'observe_3d' ? 0 : 1, durationMs: 800 },
+      {
+        type: 'set_unfold',
+        progress: stage === 'observe_3d' && !wantsCylinderUnfold ? 0 : 1,
+        durationMs: 800,
+      },
       { type: 'toggle_dimension_labels', visible: true },
     ],
   };

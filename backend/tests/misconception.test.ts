@@ -229,6 +229,22 @@ describe('guardrails: prompt injection, off-topic & spoiler leak detection', () 
       geometry: cuboid,
     });
     expect(validHelp.code).toBe('EXPLORATION_IN_PROGRESS');
+
+    const unfoldIntent = diagnoseMisconception({
+      stage: 'observe_3d',
+      studentMessage: '幫我把長方體展開，比較三條路徑',
+      geometry: cuboid,
+    });
+    expect(unfoldIntent.code).toBe('EXPLORATION_IN_PROGRESS');
+    expect(unfoldIntent.recommendedSceneActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'set_unfold', progress: 1 }),
+        expect.objectContaining({
+          type: 'compare_paths',
+          pathIds: ['front_right', 'front_top', 'right_top'],
+        }),
+      ])
+    );
   });
 
   it('detects accidental spoiler leaks in LLM outputs without false positives', () => {

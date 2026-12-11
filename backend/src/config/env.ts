@@ -5,7 +5,7 @@ const RawEnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8787),
   AI_MODE: z.enum(['auto', 'live', 'mock']).default('auto'),
   GEMINI_API_KEY: z.string().trim().optional().default(''),
-  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(12000),
   ALLOWED_ORIGINS: z.string().optional().default('http://localhost:5173'),
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10000).default(60),

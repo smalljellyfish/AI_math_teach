@@ -230,7 +230,7 @@ export const GeometryAnalyzeRequestSchema: z.ZodType<GeometryAnalyzeRequest> =
     z.object({
       shape: z.literal('cuboid'),
       dimensions: CuboidDimensionsSchema,
-      netCells: z.array(NetCellSchema).min(1).max(20).optional(),
+      netCells: z.array(NetCellSchema).min(0).max(20).optional(),
     }),
     z.object({
       shape: z.literal('cylinder'),
