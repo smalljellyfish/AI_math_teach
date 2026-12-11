@@ -12,6 +12,10 @@ node_modules
 dist
 dist-ssr
 coverage
+# Environment variables (keep secrets out of Git)
+.env
+.env.*
+!.env.example
 *.local
 
 # Editor directories and files
